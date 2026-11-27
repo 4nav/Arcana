@@ -1,4 +1,5 @@
-import { loadSprites, drawSprite, type AnimName } from "./sprites";
+import { loadSprites, type AnimName } from "./sprites";
+import { loadTiles, drawTiles, FLOOR, WALL, TORCH } from "./tiles";
 
 export const W = 1280;
 export const H = 720;
@@ -6,6 +7,13 @@ const TILE = 80;
 const PLAYER_SPEED = 200;
 const HIT_W = 36;
 const HIT_H = 24;
+const WIZARD = {
+  x: 128,
+  y: 160,
+  w: 16,
+  h: 32,
+  frames: 8,
+};
 
 type Rect = {
   x: number;
@@ -32,10 +40,10 @@ export class Game {
   private anim: AnimName = "idle";
   private animT = 0;
   private torch!: Torch;
-  private readonly door: Rect = { x: 600, y: 0, w: 80, h: TILE };
+  private readonly door: Rect = { x: 560, y: 0, w: 160, h: 2 * TILE };
   private readonly walls: Rect[] = [
-    { x: 0, y: 0, w: 600, h: TILE },
-    { x: 680, y: 0, w: 600, h: TILE },
+    { x: 0, y: 0, w: 560, h: 2 * TILE },
+    { x: 720, y: 0, w: 560, h: 2 * TILE },
     { x: 0, y: H - TILE, w: W, h: TILE },
     { x: 0, y: 0, w: TILE, h: H },
     { x: W - TILE, y: 0, w: TILE, h: H },
@@ -49,7 +57,7 @@ export class Game {
 
   async start() {
     try {
-      await loadSprites();
+      await Promise.all([loadSprites(), loadTiles()]);
     } catch (err) {
       this.ctx.fillStyle = "#ff6b6b";
       this.ctx.font = "24px monospace";
@@ -82,7 +90,7 @@ export class Game {
     this.facing = 1;
     this.anim = "idle";
     this.animT = 0;
-    this.torch = { x: 200, y: 260, w: 32, h: 24, state: "UNLIT" };
+    this.torch = { x: 200, y: 260, w: 56, h: 32, state: "UNLIT" };
   }
 
   private get unlocked() {
@@ -146,75 +154,100 @@ export class Game {
 
   private render() {
     const c = this.ctx;
-    for (let ty = 0; ty < H / TILE; ty++)
-      for (let tx = 0; tx < W / TILE; tx++) {
-        c.fillStyle = (tx + ty) % 2 ? "#1c1a38" : "#201e40";
-        c.fillRect(tx * TILE, ty * TILE, TILE, TILE);
+
+    for (let ty = 0; ty < H / TILE; ++ty) {
+      for (let tx = 0; tx < W / TILE; ++tx) {
+        const h = ((tx * 73856093) ^ (ty * 19349663)) >>> 0;
+        const r = h % 100;
+
+        const [sx, sy] =
+          r < 72
+            ? FLOOR.plain
+            : r < 86
+              ? FLOOR.cracks[h % 2]
+              : FLOOR.decor[h % 5];
+        drawTiles(c, "dungeon", sx, sy, 16, 16, tx * TILE, ty * TILE);
       }
-    for (const w of this.walls) {
-      c.fillStyle = "#3a3860";
-      c.fillRect(w.x, w.y, w.w, w.h);
-      c.fillStyle = "#4b4880";
-      c.fillRect(w.x, w.y, w.w, 6);
     }
+
+    for (const w of this.walls) {
+      if (w.y !== 0 || w.x === 0 || w.x === W - TILE) {
+        c.fillStyle = "#3a3860";
+        c.fillRect(w.x, w.y, w.w, w.h);
+        continue;
+      }
+
+      for (let x = w.x; x < w.x + w.w; x += TILE) {
+        drawTiles(c, "dungeon", ...WALL.top, 16, 16, x, 0);
+        drawTiles(c, "dungeon", ...WALL.mid, 16, 16, x, TILE);
+      }
+    }
+
     this.drawDoor();
 
     const things = [
       { y: this.torch.y + this.torch.h, draw: () => this.drawTorch() },
       { y: this.player.y, draw: () => this.drawPlayer() },
     ].sort((a, b) => a.y - b.y);
+
     for (const t of things) t.draw();
   }
 
-  private drawDoor() {
-    const c = this.ctx,
-      d = this.door;
-    if (this.unlocked) {
-      const glow = 0.5 + 0.5 * Math.sin(this.time * 4);
-      c.fillStyle = "#0a0614";
-      c.fillRect(d.x, d.y, d.w, d.h);
-      c.fillStyle = `rgba(138,92,255,${0.5 + glow * 0.5})`;
-      c.fillRect(d.x, d.y, 6, d.h);
-      c.fillRect(d.x + d.w - 6, d.y, 6, d.h);
-    } else {
-      c.fillStyle = "#4a3320";
-      c.fillRect(d.x, d.y, d.w, d.h);
-      c.fillStyle = "#6b4a2e";
-      c.fillRect(d.x + 4, d.y + 4, d.w - 8, d.h - 8);
-      c.fillStyle = "#c9a227";
-      c.fillRect(d.x + d.w / 2 - 6, d.y + 28, 12, 16);
-    }
-  }
-
   private drawTorch() {
-    const c = this.ctx,
-      t = this.torch;
-    const bx = t.x + t.w / 2,
-      base = t.y + t.h;
-    c.fillStyle = "#3a3a4a";
-    c.fillRect(t.x, base - 16, t.w, 16);
-    c.fillStyle = "#5a3d2b";
-    c.fillRect(bx - 6, base - 64, 12, 52);
-    c.fillStyle = "#3a3a4a";
-    c.fillRect(bx - 18, base - 72, 36, 14);
+    const t = this.torch;
+
+    const dx = t.x + t.w / 2 - 40;
+    const dy = t.y + t.h - 80;
+
     if (t.state === "LIT") {
-      const f = Math.round(Math.sin(this.time * 18) * 3 + 3);
-      c.fillStyle = "#ff7a1a";
-      c.fillRect(bx - 9, base - 100 - f, 18, 28 + f);
-      c.fillStyle = "#ffd23f";
-      c.fillRect(bx - 5, base - 92 - f, 10, 20 + f);
+      const frame = Math.floor(this.time * 8) % TORCH.frames;
+      drawTiles(
+        this.ctx,
+        "props",
+        TORCH.x + frame * TORCH.stride,
+        TORCH.y,
+        16,
+        16,
+        dx,
+        dy,
+      );
+    } else {
+      drawTiles(this.ctx, "props", 0, 58, 16, 6, dx, t.y + t.h - 30);
     }
   }
 
   private drawPlayer() {
-    drawSprite(
-      this.ctx,
-      this.anim,
-      this.animT,
-      this.player.x,
-      this.player.y,
-      1,
-      this.facing === -1,
+    const c = this.ctx;
+
+    const frame =
+      this.anim === "run" ? Math.floor(this.animT * 8) % WIZARD.frames : 0;
+
+    c.save();
+    if (this.facing === -1) {
+      c.translate(this.player.x * 2, 0);
+      c.scale(-1, 1);
+    }
+
+    drawTiles(
+      c,
+      "dungeon",
+      WIZARD.x + frame * WIZARD.w,
+      WIZARD.y,
+      WIZARD.w,
+      WIZARD.h,
+      this.player.x - 40,
+      this.player.y - 160,
     );
+    c.restore();
+  }
+
+  private drawDoor() {
+    const d = this.door;
+
+    if (this.unlocked) {
+      drawTiles(this.ctx, "dungeon", 80, 232, 48, 40, 520, 0);
+    } else {
+      drawTiles(this.ctx, "dungeon", 16, 232, 48, 40, 520, 0);
+    }
   }
 }
