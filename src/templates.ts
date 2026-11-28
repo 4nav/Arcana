@@ -10,9 +10,9 @@ const caret: Pts = [
 ];
 
 const spiral = (dir: 1 | -1): Pts =>
-  Array.from({ length: 40 }, (_, i) => {
-    const t = (i / 39) * Math.PI * 3.5;
-    const r = 10 * t + 6;
+  Array.from({ length: 100 }, (_, i) => {
+    const t = (i / 99) * Math.PI * 4;
+    const r = 7 * t + 5;
     return [Math.cos(t * dir) * r, Math.sin(t * dir) * r];
   });
 

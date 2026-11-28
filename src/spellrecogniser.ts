@@ -81,6 +81,32 @@ const COMPILED = (Object.keys(TEMPLATES) as RuneName[]).flatMap((name) =>
   })),
 );
 
+function vectraDistance(pts: Point[], template: Point[]): number {
+  let best = Infinity;
+
+  for (let step = 0; step < 72; step++) {
+    const angle = (step * Math.PI) / 36;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    let forward = 0;
+    let reverse = 0;
+
+    for (let i = 0; i < N; i++) {
+      const p = pts[i];
+      const rotated = {
+        x: p.x * cos - p.y * sin,
+        y: p.x * sin + p.y * cos,
+      };
+      forward += dist(rotated, template[i]);
+      reverse += dist(rotated, template[N - 1 - i]);
+    }
+
+    best = Math.min(best, forward / N, reverse / N);
+  }
+
+  return best;
+}
+
 export function recognize(raw: Point[]): Recognition | null {
   if (raw.length < 2 || pathLength(raw) < MIN_PATH) return null;
 
@@ -88,11 +114,17 @@ export function recognize(raw: Point[]): Recognition | null {
   let best: { name: RuneName; d: number } = { name: "pyra", d: Infinity };
 
   for (const t of COMPILED) {
-    let d = 0;
-    for (let i = 0; i < N; i++) {
-      d += dist(pts[i], t.pts[i]);
+    let d: number;
+    if (t.name === "vectra") {
+      d = vectraDistance(pts, t.pts);
+    } else {
+      d = 0;
+      for (let i = 0; i < N; i++) {
+        d += dist(pts[i], t.pts[i]);
+      }
+      d /= N;
     }
-    d /= N;
+
     if (d < best.d) best = { name: t.name, d };
   }
 
