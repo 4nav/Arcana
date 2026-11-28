@@ -18,7 +18,6 @@ const HIT_W = 36;
 const HIT_H = 24;
 const MIN_SCORE = 0.65;
 const FADE_TIME = 0.6;
-const AIM_RADIUS = 160;
 const BOLT_SPEED = 520;
 const BOLT_R = 10;
 const CAST_HEIGHT = 60;
@@ -50,13 +49,46 @@ type Particle = {
   color: string;
 };
 
+type BoltSpell = "pyra" | "glacius";
+
+type Bolt = {
+  x: number;
+  y: number;
+  vx: number;
+  spell: BoltSpell;
+  done: boolean;
+};
+
+const BOLT_COLOR: Record<BoltSpell, string> = {
+  pyra: "#ffb347",
+  glacius: "#9ad7ff",
+};
+
+const BOLT_RIM: Record<BoltSpell, string> = {
+  pyra: "#ff7b1c",
+  glacius: "#5aa9e6",
+};
+
+const BOLT_BODY: [number, number][] = [
+  [-5, 0],
+  [5, 0],
+  [0, -5],
+  [0, 5],
+];
+
+const BOLT_FRINGE: [number, number][] = [
+  [-10, 0],
+  [10, 0],
+  [0, -10],
+  [0, 10],
+  [-5, -5],
+  [5, -5],
+  [-5, 5],
+  [5, 5],
+];
+
 const overlap = (a: Rect, b: Rect) =>
   a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-
-const centroid = (pts: Point[]): Point => ({
-  x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
-  y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
-});
 
 export class Game {
   private ctx: CanvasRenderingContext2D;
@@ -70,12 +102,7 @@ export class Game {
   private fades: { points: Point[]; color: string; age: number }[] = [];
   private readout = { text: "", age: 99 };
   private particles: Particle[] = [];
-  private hint = {
-    x: 0,
-    y: 0,
-    age: 99,
-    color: "#ffb347",
-  };
+  private bolts: Bolt[] = [];
   private glow = 0;
   private cleared = false;
   private clearedT = 0;
@@ -148,7 +175,7 @@ export class Game {
     this.fades = [];
     this.readout.age = 99;
     this.particles = [];
-    this.hint.age = 99;
+    this.bolts = [];
     this.glow = 0;
     this.cleared = false;
     this.clearedT = 0;
@@ -204,7 +231,7 @@ export class Game {
       if (res.score < MIN_SCORE) {
         text = `no match (closest: ${tag})`;
       } else {
-        const cast = this.cast(res.name, points);
+        const cast = this.shoot(res.name);
         text = `${cast.text} (${res.score.toFixed(2)})`;
         color = cast.color;
       }
@@ -261,7 +288,6 @@ export class Game {
     this.fades = this.fades.filter((f) => f.age < FADE_TIME);
     this.readout.age += dt;
 
-    this.hint.age += dt;
     if (this.cleared) this.clearedT += dt;
 
     const target = this.unlocked ? 1 : 0;
@@ -280,6 +306,7 @@ export class Game {
     }
 
     this.particles = this.particles.filter((p) => p.age < p.life);
+    this.updateBolts(dt);
   }
 
   private move(dx: number, dy: number) {
@@ -339,7 +366,6 @@ export class Game {
     }
 
     this.ctx.globalAlpha = 1;
-    this.drawHint();
 
     for (const f of this.fades) {
       this.trail(f.points, f.color, 1 - f.age / FADE_TIME);
@@ -476,108 +502,169 @@ export class Game {
     c.restore();
   }
 
-  private cast(name: RuneName, points: Point[]) {
-    const aim = this.torchAim();
-    const c = centroid(points);
-
-    const inRange = Math.hypot(c.x - aim.x, c.y - aim.y) <= AIM_RADIUS;
-
-    const t = this.torch;
-
-    if (name === "pyra") {
-      if (t.state === "LIT") {
-        return {
-          text: "Pyra: already burning",
-          color: "#7a7a99",
-        };
-      }
-      if (!inRange) {
-        this.hint = { ...aim, age: 0, color: "#ffb347" };
-
-        return {
-          text: "Pyra fizzles: nothing left to burn :/",
-          color: "#7a7a99",
-        };
-      }
-
-      t.state = "LIT";
-
-      for (let i = 0; i < 40; ++i) {
-        this.spark(aim.x, aim.y - 10, "#ffb347", 220);
-      }
-
-      return {
-        text: "PYRA! The door unlocks",
-        color: "#ffb347",
-      };
-    }
-
-    if (name === "glacius") {
-      if (t.state === "UNLIT") {
-        return {
-          text: "Glacius: nothing to freeze",
-          color: "#7a7a99",
-        };
-      }
-
-      if (!inRange) {
-        this.hint = { ...aim, age: 0, color: "#9ad7ff" };
-
-        return {
-          text: "Glacius didnt work! Nothing left to freeze.",
-          color: "#7a7a99",
-        };
-      }
-
-      t.state = "UNLIT";
-
-      for (let i = 0; i < 30; ++i) {
-        this.spark(aim.x, aim.y - 10, "#9ad7ff", 160);
-      }
-
-      return {
-        text: "Glacius! The flame goes out",
-        color: "#9ad7ff",
-      };
-    }
-
+  private torchHit(): Rect {
+    const s = this.torchSprite();
     return {
-      text: `${name} not learn yet`,
-      color: "#7a7a99",
+      x: s.x + 16,
+      y: s.y + 10,
+      w: 48,
+      h: 60,
     };
   }
 
-  private spark(x: number, y: number, color: string, speed: number) {
+  private shoot(name: RuneName) {
+    if (name === "pyra" || name === "glacius") {
+      const hb = this.hitbox();
+      this.bolts.push({
+        x: this.facing === 1 ? hb.x + hb.w + 6 : hb.x - 6,
+        y: hb.y + hb.h - CAST_HEIGHT,
+        vx: this.facing * BOLT_SPEED,
+        spell: name,
+        done: false,
+      });
+
+      return {
+        text: name === "pyra" ? "Pyra" : "Glacius",
+        color: BOLT_COLOR[name],
+      };
+    } else {
+      return { text: `${name} not learned yet`, color: "#7a7a99" };
+    }
+  }
+
+  private updateBolts(dt: number) {
+    const torchBox = this.torchHit();
+
+    for (const b of this.bolts) {
+      b.x += b.vx * dt;
+      this.throwBolt(b);
+
+      const box: Rect = {
+        x: b.x - BOLT_R,
+        y: b.y - BOLT_R,
+        w: BOLT_R * 2,
+        h: BOLT_R * 2,
+      };
+
+      if (overlap(box, torchBox)) {
+        this.contact(b);
+        b.done = true;
+      } else if (
+        this.solids().some((s) => s !== this.torch && overlap(box, s))
+      ) {
+        this.burst(b.x, b.y, b.spell, 10, 90);
+        b.done = true;
+      } else if (b.x < -40 || b.x > W + 40) {
+        b.done = true;
+      }
+    }
+
+    this.bolts = this.bolts.filter((b) => !b.done);
+  }
+
+  private contact(b: Bolt) {
+    const t = this.torch;
+    const aim = this.torchAim();
+
+    if (b.spell === "pyra" && t.state === "UNLIT") {
+      t.state = "LIT";
+      this.burst(aim.x, aim.y - 10, b.spell, 40, 220);
+      this.readout = {
+        text: "BOOM! The door unlocks.",
+        age: 0,
+      };
+    } else if (b.spell === "glacius" && t.state === "LIT") {
+      t.state = "UNLIT";
+      this.burst(aim.x, aim.y - 10, b.spell, 30, 160);
+      this.readout = {
+        text: "Brrrrr! The flame goes out",
+        age: 0,
+      };
+    } else {
+      this.burst(b.x, b.y, b.spell, 10, 90);
+      this.readout = {
+        text:
+          b.spell === "pyra"
+            ? "Pyra: Already burning"
+            : "Glacius: nothing to freeze",
+        age: 0,
+      };
+    }
+  }
+  private emit(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    color: string,
+    life: number,
+  ) {
+    this.particles.push({ x, y, vx, vy, age: 0, life, color });
+  }
+
+  private spark(
+    x: number,
+    y: number,
+    color: string,
+    speed: number,
+    life?: number,
+  ) {
     const a = Math.random() * Math.PI * 2;
     const s = Math.random() * speed;
 
-    this.particles.push({
+    this.emit(
       x,
       y,
-      vx: Math.cos(a) * s,
-      vy: Math.sin(a) * s - 40,
-      age: 0,
-      life: 0.4 + Math.random() * 0.7,
+      Math.cos(a) * s,
+      Math.sin(a) * s - 40,
       color,
-    });
+      life ?? 0.4 + Math.random() * 0.7,
+    );
   }
 
-  private drawHint() {
-    if (this.hint.age > 1) return;
+  private burst(
+    x: number,
+    y: number,
+    spell: BoltSpell,
+    n: number,
+    speed: number,
+  ) {
+    for (let i = 0; i < n; ++i) {
+      const r = Math.random();
 
-    const c = this.ctx;
+      const color =
+        r < 0.2 ? "#ffffff" : r < 0.45 ? BOLT_RIM[spell] : BOLT_COLOR[spell];
 
-    c.save();
-    c.globalAlpha = 1 - this.hint.age;
-    c.strokeStyle = this.hint.color;
-    c.lineWidth = 3;
-    c.setLineDash([12, 12]);
+      this.spark(x, y, color, speed);
+    }
+  }
 
-    c.beginPath();
-    c.arc(this.hint.x, this.hint.y, AIM_RADIUS, 0, Math.PI * 2);
+  private throwBolt(b: Bolt) {
+    const color = BOLT_COLOR[b.spell];
+    const rim = BOLT_RIM[b.spell];
+    const tail = Math.sign(b.vx);
 
-    c.stroke();
-    c.restore();
+    for (const [dx, dy] of BOLT_BODY) {
+      this.emit(b.x + dx, b.y + dy, 0, 0, color, 0.06);
+    }
+
+    for (const [dx, dy] of BOLT_FRINGE) {
+      if (Math.random() < 0.45) {
+        this.emit(b.x + dx, b.y + dy, 0, 0, rim, 0.08);
+      }
+    }
+
+    this.emit(b.x, b.y, 0, 0, "#ffffff", 0.06);
+
+    if (Math.random() < 0.7) {
+      this.spark(
+        b.x - tail * 12,
+        b.y,
+        Math.random() < 0.5 ? color : rim,
+        25,
+        0.25,
+      );
+    }
   }
 
   private drawCleared() {
