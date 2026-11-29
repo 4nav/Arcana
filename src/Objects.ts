@@ -140,7 +140,7 @@ export const isActive = (t: Thing) => KINDS[t.kind].active(t);
 export const hitRect = (t: Thing) => KINDS[t.kind].hit(t.rect);
 export const isFlat = (t: Thing) => KINDS[t.kind].flat?.(t) ?? false;
 export const isTargetable = (t: Thing) =>
-  !KINDS[t.kind].react && (KINDS[t.kind].targetable?.(t) ?? true);
+  !!KINDS[t.kind].react && (KINDS[t.kind].targetable?.(t) ?? true);
 
 export const focusPoint = (t: Thing) => {
   const h = hitRect(t);
