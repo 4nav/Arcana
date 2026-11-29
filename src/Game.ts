@@ -2,7 +2,7 @@ import type { RuneName } from "./templates";
 import { loadTiles } from "./tiles";
 import { TILE, HIT_H } from "./constants";
 import { overlap } from "./geometry";
-import { isActive, isSolid } from "./Objects";
+import { isActive, isFlat, isSolid } from "./Objects";
 import { type Particle, updateParticles, drawParticles } from "./Particles";
 import { World } from "./world";
 import { Player } from "./Player";
@@ -20,10 +20,11 @@ export class Game {
   private time = 0;
   private dead = false;
   private aim = new Aim();
-  private keyboard = new Keyboard(
-    () => this.reset(),
-    () => this.aim.cancel(),
-  );
+  private keyboard = new Keyboard({
+    reset: () => this.reset(),
+    cancel: () => this.aim.cancel(),
+    next: () => this.nextLevel(),
+  });
   private canvas: HTMLCanvasElement;
   private sketch: Sketch;
   private particles: Particle[] = [];
@@ -135,12 +136,17 @@ export class Game {
 
     drawRoom(c, this.world.walls);
     drawDoor(c, this.world.exit);
+
+    for (const t of this.world.things) {
+      if (isFlat(t)) drawThing(c, t, this.time);
+    }
+
     drawGlow(c, this.world.things, this.time);
 
     // Depth-sort things and the wizard by their feet.
     const drawList = [
       ...this.world.things
-        .filter((t) => t.kind !== "door")
+        .filter((t) => t.kind !== "door" && !isFlat(t))
         .map((t) => ({
           y: t.rect.y + t.rect.h,
           draw: () => drawThing(c, t, this.time),
@@ -173,5 +179,11 @@ export class Game {
   private fire() {
     const shot = this.aim.take(this.player);
     if (shot) this.bolts.fire(shot.spell, shot.from, shot.angle);
+  }
+
+  private nextLevel() {
+    if (!this.cleared) return;
+    this.world.increment();
+    this.reset();
   }
 }

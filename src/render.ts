@@ -1,6 +1,6 @@
 import { W, H, TILE } from "./constants";
 import type { Rect } from "./geometry";
-import { focusPoint, isActive, type Thing } from "./Objects";
+import { BURN_TIME, focusPoint, isActive, type Thing } from "./Objects";
 import { FLOOR, WALL, TORCH, drawTiles, drawUnlitTorch } from "./tiles";
 
 // Floor (with variety (verity is that you)) + walls.
@@ -70,6 +70,34 @@ export function drawThing(
   time: number,
 ) {
   if (t.kind === "torch") drawTorch(ctx, t, time);
+  if (t.kind === "barricade") drawBarricade(ctx, t, time);
+}
+
+function drawBarricade(ctx: CanvasRenderingContext2D, t: Thing, time: number) {
+  const { x, y, w, h } = t.rect;
+
+  // one 16px sprite per 80px of width: intact planks or rubble
+  const sx = t.state === "DESTROYED" ? 16 : 0;
+
+  for (let i = 0; i < w / TILE; ++i) {
+    drawTiles(ctx, "props", sx, 0, 16, 16, x + i * TILE, y);
+  }
+
+  if (t.state !== "BURNING") return;
+
+  const p = Math.min(1, t.age / BURN_TIME);
+  ctx.fillStyle = `rgba(25, 10, 0, ${0.55 * p})`;
+  ctx.fillRect(x, y, w, h);
+
+  for (let i = 0; i < w / 5; ++i) {
+    const wave = Math.sin(time * 12 + i * 1.7) + Math.sin(time * 7 + i * 2.9);
+    const cells = Math.floor((wave + 2) * 2.2);
+
+    for (let j = 0; j < cells; ++j) {
+      ctx.fillStyle = j < cells - 2 ? "#ffd23f" : "#ff7a1a";
+      ctx.fillRect(x + i * 5, y + h - 5 * (j + 1), 5, 5);
+    }
+  }
 }
 
 function torchSprite(t: Thing): Rect {
@@ -115,7 +143,7 @@ export function drawCleared(ctx: CanvasRenderingContext2D, t: number) {
 
   ctx.font = "20px monospace";
   ctx.fillStyle = "#9a96c8";
-  ctx.fillText("Press R to replay", W / 2, H / 2 + 36);
+  ctx.fillText("R: replay    N: next chamber", W / 2, H / 2 + 36);
 
   ctx.restore();
 }

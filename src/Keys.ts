@@ -1,11 +1,17 @@
 export class Keyboard {
   private keys = new Set<string>();
-  private onReset: () => void;
-  private onCancel: () => void;
+  private hooks: {
+    reset: () => void;
+    cancel: () => void;
+    next: () => void;
+  };
 
-  constructor(onReset: () => void, onCancel: () => void) {
-    this.onReset = onReset;
-    this.onCancel = onCancel;
+  constructor(hooks: {
+    reset: () => void;
+    cancel: () => void;
+    next: () => void;
+  }) {
+    this.hooks = hooks;
   }
 
   start() {
@@ -21,9 +27,13 @@ export class Keyboard {
 
   private onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
+
     if (k.startsWith("arrow")) e.preventDefault();
-    if (k === "r" && !this.keys.has("r")) this.onReset();
-    if (k === "escape") this.onCancel();
+
+    if (k === "r" && !this.keys.has("r")) this.hooks.reset();
+    if (k === "n" && !this.keys.has("n")) this.hooks.next();
+    if (k === "escape") this.hooks.cancel();
+
     this.keys.add(k);
   };
 

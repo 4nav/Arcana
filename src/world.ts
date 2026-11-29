@@ -1,17 +1,19 @@
 import { WALLS } from "./constants";
 import type { Rect } from "./geometry";
 import {
-  LEVEL_1,
+  KINDS,
+  LEVELS,
   makeThing,
   isSolid,
   isActive,
-  focusPoint,
+  setState,
   type Thing,
 } from "./Objects";
 
-import { spark, type Particle } from "./Particles";
+import { type Particle } from "./Particles";
 
 export class World {
+  private idx = 0;
   things: Thing[] = [];
 
   readonly walls: Rect[] = WALLS;
@@ -20,11 +22,18 @@ export class World {
     this.reset();
   }
   reset() {
-    this.things = LEVEL_1.things.map(makeThing);
+    this.things = this.level.things.map(makeThing);
+  }
+
+  get level() {
+    return LEVELS[this.idx];
+  }
+  increment() {
+    this.idx = (this.idx + 1) % LEVELS.length;
   }
 
   get start() {
-    return LEVEL_1.start;
+    return this.level.start;
   }
 
   thing(id: string): Thing {
@@ -41,17 +50,19 @@ export class World {
 
   update(dt: number, particles: Particle[]) {
     for (const t of this.things) {
+      t.age += dt;
+
       if (t.needs) {
-        t.state = t.needs.every((id) => isActive(this.thing(id)))
+        const next = t.needs.every((id) => isActive(this.thing(id)))
           ? "OPEN"
           : "LOCKED";
+
+        if (t.state !== next) setState(t, next);
       }
+
       t.fade += ((isActive(t) ? 1 : 0) - t.fade) * Math.min(1, dt * 6);
 
-      if (t.kind === "torch" && isActive(t) && Math.random() < 10 * dt) {
-        const f = focusPoint(t);
-        spark(particles, f.x, f.y - 10, "#ffd23f", 50);
-      }
+      KINDS[t.kind].update?.(t, dt, particles);
     }
   }
 }

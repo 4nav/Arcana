@@ -1,6 +1,14 @@
 import { BOLT_SPEED, BOLT_R, W, H } from "./constants";
 import { overlap, type Rect } from "./geometry";
-import { KINDS, focusPoint, hitRect, isSolid, type Thing } from "./Objects";
+import {
+  KINDS,
+  focusPoint,
+  hitRect,
+  isSolid,
+  isTargetable,
+  setState,
+  type Thing,
+} from "./Objects";
 import { emit, spark, burst, type Particle } from "./Particles";
 import {
   BOLT_BODY,
@@ -70,7 +78,7 @@ export class Bolts {
         };
 
         const target = world.things.find(
-          (t) => KINDS[t.kind].react && overlap(box, hitRect(t)),
+          (t) => isTargetable(t) && overlap(box, hitRect(t)),
         );
 
         if (target) {
@@ -100,7 +108,7 @@ export class Bolts {
     const f = focusPoint(t);
 
     if (r.state) {
-      t.state = r.state;
+      setState(t, r.state);
       const [n, speed] = b.spell === "pyra" ? [40, 220] : [30, 160];
       burst(particles, f.x, f.y - 10, colors(b.spell), n, speed);
     } else {
