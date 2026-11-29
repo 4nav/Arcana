@@ -1,9 +1,11 @@
 export class Keyboard {
   private keys = new Set<string>();
   private onReset: () => void;
+  private onCancel: () => void;
 
-  constructor(onReset: () => void) {
+  constructor(onReset: () => void, onCancel: () => void) {
     this.onReset = onReset;
+    this.onCancel = onCancel;
   }
 
   start() {
@@ -21,6 +23,7 @@ export class Keyboard {
     const k = e.key.toLowerCase();
     if (k.startsWith("arrow")) e.preventDefault();
     if (k === "r" && !this.keys.has("r")) this.onReset();
+    if (k === "escape") this.onCancel();
     this.keys.add(k);
   };
 

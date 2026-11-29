@@ -1,7 +1,8 @@
 import type { RuneName } from "./templates";
 import { loadTiles } from "./tiles";
-import { TILE } from "./constants";
-import { isActive } from "./Objects";
+import { TILE, HIT_H } from "./constants";
+import { overlap } from "./geometry";
+import { isActive, isSolid } from "./Objects";
 import { type Particle, updateParticles, drawParticles } from "./Particles";
 import { World } from "./world";
 import { Player } from "./Player";
@@ -9,13 +10,8 @@ import { Keyboard } from "./Keys";
 import { Sketch } from "./Sketch";
 import { Bolts } from "./Bolts";
 import { BOLT_COLOR, BOLT_LABEL, IDLE_COLOR, isBoltSpell } from "./spells";
-import {
-  drawRoom,
-  drawDoor,
-  drawGlow,
-  drawThing,
-  drawCleared,
-} from "./render";
+import { drawRoom, drawDoor, drawGlow, drawThing, drawCleared } from "./render";
+import { Aim } from "./Aim";
 
 export class Game {
   private ctx: CanvasRenderingContext2D;
@@ -23,7 +19,11 @@ export class Game {
   private last = 0;
   private time = 0;
   private dead = false;
-  private keyboard = new Keyboard(() => this.reset());
+  private aim = new Aim();
+  private keyboard = new Keyboard(
+    () => this.reset(),
+    () => this.aim.cancel(),
+  );
   private canvas: HTMLCanvasElement;
   private sketch: Sketch;
   private particles: Particle[] = [];
@@ -38,11 +38,13 @@ export class Game {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
     this.ctx.imageSmoothingEnabled = false;
-    this.sketch = new Sketch(
-      this.canvas,
-      (name) => this.shoot(name),
-      () => !this.cleared,
-    );
+    this.sketch = new Sketch(this.canvas, {
+      shoot: (name) => this.shoot(name),
+      canDraw: () => !this.cleared,
+      holding: () => this.aim.holding,
+      fire: () => this.fire(),
+      cancel: () => this.aim.cancel(),
+    });
     this.reset();
   }
 
@@ -82,6 +84,7 @@ export class Game {
     this.sketch.reset();
     this.particles = [];
     this.bolts.clear();
+    this.aim.cancel();
     this.cleared = false;
     this.clearedT = 0;
   }
@@ -95,6 +98,8 @@ export class Game {
     if (this.cleared) dx = dy = 0;
 
     this.player.updateMovement(dx, dy, dt, this.world.solids());
+    if (this.cleared) this.aim.cancel();
+    this.aim.update(dt, this.player, this.sketch.mouse, this.particles);
 
     const hb = this.player.hitbox();
     const door = this.world.exit.rect;
@@ -113,6 +118,11 @@ export class Game {
     if (this.cleared) this.clearedT += dt;
 
     this.world.update(dt, this.particles);
+    const exit = this.world.exit;
+
+    if (isSolid(exit) && overlap(this.player.hitbox(), exit.rect)) {
+      this.player.y = exit.rect.y + exit.rect.h + HIT_H;
+    }
 
     this.particles = updateParticles(this.particles, dt);
     this.bolts.update(dt, this.world, this.particles, (text) =>
@@ -141,18 +151,27 @@ export class Game {
     for (const d of drawList) d.draw();
 
     drawParticles(c, this.particles);
+    this.aim.draw(c, this.player);
 
     this.sketch.draw(c);
     if (this.cleared) drawCleared(c, this.clearedT);
   }
 
-  // Called by Sketch for a recognised rune: launch the bolt, say what happened.
   private shoot(name: RuneName) {
     if (!isBoltSpell(name)) {
       return { text: `${name} not learned yet`, color: IDLE_COLOR };
     }
 
-    this.bolts.fire(name, this.player.hitbox(), this.player.facing);
-    return { text: BOLT_LABEL[name], color: BOLT_COLOR[name] };
+    this.aim.begin(name, this.player.facing);
+
+    return {
+      text: `${BOLT_LABEL[name]} ready: aim, then click`,
+      color: BOLT_COLOR[name],
+    };
+  }
+
+  private fire() {
+    const shot = this.aim.take(this.player);
+    if (shot) this.bolts.fire(shot.spell, shot.from, shot.angle);
   }
 }

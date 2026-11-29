@@ -15,6 +15,8 @@ export const FADE_TIME = 0.6;
 export const BOLT_SPEED = 520;
 export const BOLT_R = 10;
 export const CAST_HEIGHT = 60;
+export const AIM_R = 70;
+export const CLICK_MAX = 15;
 
 export const WALLS: Rect[] = [
   { x: 0, y: 0, w: 560, h: 2 * TILE },

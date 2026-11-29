@@ -1,5 +1,5 @@
-import { W, H, TILE, MIN_SCORE, FADE_TIME } from "./constants";
-import { recognize, type Point } from "./spellrecogniser";
+import { W, H, TILE, MIN_SCORE, FADE_TIME, CLICK_MAX } from "./constants";
+import { pathLength, recognize, type Point } from "./spellrecogniser";
 import type { RuneName } from "./templates";
 import { IDLE_COLOR } from "./spells";
 
@@ -7,6 +7,14 @@ type Fade = {
   points: Point[];
   color: string;
   age: number;
+};
+
+type SketchHooks = {
+  shoot: (name: RuneName) => castRes;
+  canDraw: () => boolean;
+  holding: () => boolean;
+  fire: () => void;
+  cancel: () => void;
 };
 
 type castRes = {
@@ -19,23 +27,19 @@ export class Sketch {
   private fades: Fade[] = [];
   private readout = { text: "", age: 99 };
   private canvas: HTMLCanvasElement;
-  private shoot: (name: RuneName) => castRes;
-  private canDraw: () => boolean;
+  mouse: Point = { x: W / 2, y: H / 2 };
+  private hooks: SketchHooks;
 
-  constructor(
-    canvas: HTMLCanvasElement,
-    shoot: (name: RuneName) => castRes,
-    canDraw: () => boolean,
-  ) {
+  constructor(canvas: HTMLCanvasElement, hooks: SketchHooks) {
     this.canvas = canvas;
-    this.shoot = shoot;
-    this.canDraw = canDraw;
+    this.hooks = hooks;
   }
   start() {
     this.canvas.addEventListener("pointerdown", this.onDown);
     this.canvas.addEventListener("pointermove", this.onMove);
     this.canvas.addEventListener("pointerup", this.onUp);
     this.canvas.addEventListener("pointercancel", this.onUp);
+    this.canvas.addEventListener("contextmenu", this.onContext);
   }
 
   destroy() {
@@ -43,6 +47,7 @@ export class Sketch {
     this.canvas.removeEventListener("pointermove", this.onMove);
     this.canvas.removeEventListener("pointerup", this.onUp);
     this.canvas.removeEventListener("pointercancel", this.onUp);
+    this.canvas.removeEventListener("contextmenu", this.onContext);
   }
 
   reset() {
@@ -73,21 +78,36 @@ export class Sketch {
   }
 
   private onDown = (e: PointerEvent) => {
-    if (e.button !== 0 || !this.canDraw()) return;
+    if (!this.hooks.canDraw()) return;
+
+    if (e.button === 2) {
+      this.hooks.cancel();
+      return;
+    }
+
+    if (e.button !== 0) return;
 
     this.canvas.setPointerCapture(e.pointerId);
     this.drawing = [this.toLogical(e)];
   };
 
   private onMove = (e: PointerEvent) => {
+    this.mouse = this.toLogical(e);
     this.drawing?.push(this.toLogical(e));
   };
+
+  private onContext = (e: Event) => e.preventDefault();
 
   private onUp = () => {
     if (!this.drawing) return;
 
     const points = this.drawing;
     this.drawing = null;
+
+    if (this.hooks.holding() && pathLength(points) < CLICK_MAX) {
+      this.hooks.fire();
+      return;
+    }
 
     const res = recognize(points);
     let text = "too short";
@@ -99,7 +119,7 @@ export class Sketch {
       if (res.score < MIN_SCORE) {
         text = `no match (closest: ${tag})`;
       } else {
-        const cast = this.shoot(res.name);
+        const cast = this.hooks.shoot(res.name);
         text = `${cast.text} (${res.score.toFixed(2)})`;
         color = cast.color;
       }

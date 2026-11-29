@@ -17,7 +17,7 @@ const HALF_DIAG = 0.5 * Math.sqrt(2 * SIZE * SIZE);
 
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function pathLength(pts: Point[]): number {
+export function pathLength(pts: Point[]): number {
   let d = 0;
   for (let i = 1; i < pts.length; ++i) {
     d += dist(pts[i - 1], pts[i]);
