@@ -1,9 +1,6 @@
 import { WIZARD, PLAYER_SPEED, HIT_W, HIT_H } from "./constants";
-import type { Rect } from "./Objects";
+import { overlap, type Rect } from "./geometry";
 import { drawTiles } from "./tiles";
-
-const overlap = (a: Rect, b: Rect) =>
-  a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 export class Player {
   x: number;
@@ -22,7 +19,7 @@ export class Player {
   hitbox(): Rect {
     return {
       x: this.x - HIT_W / 2,
-      y: this.y - HIT_H / 2,
+      y: this.y - HIT_H,
       w: HIT_W,
       h: HIT_H,
     };

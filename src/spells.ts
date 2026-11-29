@@ -1,4 +1,16 @@
+import type { RuneName } from "./templates";
+
 export type BoltSpell = "pyra" | "glacius";
+
+export const isBoltSpell = (n: RuneName): n is BoltSpell =>
+  n === "pyra" || n === "glacius";
+
+export const BOLT_LABEL: Record<BoltSpell, string> = {
+  pyra: "Pyra",
+  glacius: "Glacius",
+};
+
+export const IDLE_COLOR = "#7a7a99";
 
 export const BOLT_COLOR: Record<BoltSpell, string> = {
   pyra: "#ffb347",

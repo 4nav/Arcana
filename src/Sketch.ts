@@ -1,6 +1,7 @@
 import { W, H, TILE, MIN_SCORE, FADE_TIME } from "./constants";
 import { recognize, type Point } from "./spellrecogniser";
 import type { RuneName } from "./templates";
+import { IDLE_COLOR } from "./spells";
 
 type Fade = {
   points: Point[];
@@ -90,7 +91,7 @@ export class Sketch {
 
     const res = recognize(points);
     let text = "too short";
-    let color = "#7a7a99";
+    let color = IDLE_COLOR;
 
     if (res) {
       const tag = `${res.name} ${res.score.toFixed(2)}`;

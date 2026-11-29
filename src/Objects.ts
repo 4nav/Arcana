@@ -1,6 +1,5 @@
 import type { RuneName } from "./templates";
-
-export type Rect = { x: number; y: number; w: number; h: number };
+import type { Rect } from "./geometry";
 
 export type Kind = "torch" | "door";
 

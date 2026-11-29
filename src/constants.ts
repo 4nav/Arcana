@@ -1,3 +1,5 @@
+import type { Rect } from "./geometry";
+
 export const W = 1280;
 export const H = 720;
 
@@ -14,7 +16,7 @@ export const BOLT_SPEED = 520;
 export const BOLT_R = 10;
 export const CAST_HEIGHT = 60;
 
-export const WALLS = [
+export const WALLS: Rect[] = [
   { x: 0, y: 0, w: 560, h: 2 * TILE },
   { x: 720, y: 0, w: 560, h: 2 * TILE },
   { x: 0, y: H - TILE, w: W, h: TILE },

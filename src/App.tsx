@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { Game, W, H } from "./Game";
+import { Game } from "./Game";
+import { W, H } from "./constants";
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
