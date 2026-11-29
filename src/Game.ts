@@ -9,6 +9,16 @@ import {
 } from "./tiles";
 import { recognize, type Point } from "./spellrecogniser";
 import type { RuneName } from "./templates";
+import {
+  KINDS,
+  LEVEL_1,
+  makeThing,
+  isSolid,
+  isActive,
+  hitRect,
+  type Rect,
+  type Thing,
+} from "./Objects";
 
 export const W = 1280;
 export const H = 720;
@@ -29,15 +39,6 @@ const WIZARD = {
   idle: { x: 128, frames: 4 },
   run: { x: 192, frames: 4 },
 };
-
-type Rect = {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-};
-
-type Torch = Rect & { state: "UNLIT" | "LIT" };
 
 type Particle = {
   x: number;
@@ -103,16 +104,14 @@ export class Game {
   private readout = { text: "", age: 99 };
   private particles: Particle[] = [];
   private bolts: Bolt[] = [];
-  private glow = 0;
   private cleared = false;
   private clearedT = 0;
+  private things: Thing[] = [];
 
   private player!: { x: number; y: number };
   private facing: 1 | -1 = 1;
   private anim: AnimName = "idle";
   private animT = 0;
-  private torch!: Torch;
-  private readonly door: Rect = { x: 560, y: 0, w: 160, h: 2 * TILE };
   private readonly walls: Rect[] = [
     { x: 0, y: 0, w: 560, h: 2 * TILE },
     { x: 720, y: 0, w: 560, h: 2 * TILE },
@@ -167,7 +166,8 @@ export class Game {
   }
 
   private reset() {
-    this.player = { x: 640, y: 620 };
+    const level = LEVEL_1;
+    this.player = { ...level.start };
     this.facing = 1;
     this.anim = "idle";
     this.animT = 0;
@@ -176,14 +176,25 @@ export class Game {
     this.readout.age = 99;
     this.particles = [];
     this.bolts = [];
-    this.glow = 0;
     this.cleared = false;
     this.clearedT = 0;
-    this.torch = { x: 200, y: 260, w: 55, h: 25, state: "UNLIT" };
+    this.things = level.things.map(makeThing);
   }
 
-  private get unlocked() {
-    return this.torch.state === "LIT";
+  private thing(id: string): Thing {
+    return this.things.find((t) => t.id === id)!;
+  }
+
+  private get exit(): Thing {
+    return this.things.find((t) => t.kind === "door")!;
+  }
+
+  private focus(t: Thing): Point {
+    const h = hitRect(t);
+    return {
+      x: h.x + h.w / 2,
+      y: h.y + h.h / 2,
+    };
   }
 
   private hitbox(): Rect {
@@ -196,9 +207,7 @@ export class Game {
   }
 
   private solids(): Rect[] {
-    const s = [...this.walls, this.torch];
-    if (!this.unlocked) s.push(this.door);
-    return s;
+    return [...this.walls, ...this.things.filter(isSolid).map((t) => t.rect)];
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -267,13 +276,14 @@ export class Game {
     this.move(dx * PLAYER_SPEED * dt, dy * PLAYER_SPEED * dt);
 
     const hb = this.hitbox();
+    const door = this.exit.rect;
 
     if (
-      this.unlocked &&
+      isActive(this.exit) &&
       !this.cleared &&
       hb.y < TILE &&
-      hb.x >= this.door.x &&
-      hb.x + hb.w <= this.door.x + this.door.w
+      hb.x >= door.x &&
+      hb.x + hb.w <= door.x + door.w
     ) {
       this.cleared = true;
     }
@@ -290,13 +300,7 @@ export class Game {
 
     if (this.cleared) this.clearedT += dt;
 
-    const target = this.unlocked ? 1 : 0;
-    this.glow += (target - this.glow) * Math.min(1, dt * 6);
-
-    if (this.unlocked && Math.random() < 10 * dt) {
-      const aim = this.torchAim();
-      this.spark(aim.x, aim.y - 10, "#ffd23f", 50);
-    }
+    this.updateThings(dt);
 
     for (const p of this.particles) {
       p.age += dt;
@@ -316,6 +320,22 @@ export class Game {
     if (solids.some((s) => overlap(this.hitbox(), s))) p.x -= dx;
     p.y += dy;
     if (solids.some((s) => overlap(this.hitbox(), s))) p.y -= dy;
+  }
+
+  private updateThings(dt: number) {
+    for (const t of this.things) {
+      if (t.needs) {
+        t.state = t.needs.every((id) => isActive(this.thing(id)))
+          ? "OPEN"
+          : "LOCKED";
+      }
+      t.fade += ((isActive(t) ? 1 : 0) - t.fade) * Math.min(1, dt * 6);
+
+      if (t.kind === "torch" && isActive(t) && Math.random() < 10 * dt) {
+        const f = this.focus(t);
+        this.spark(f.x, f.y - 10, "#ffd23f", 50);
+      }
+    }
   }
 
   private render() {
@@ -349,15 +369,20 @@ export class Game {
       }
     }
 
-    this.drawDoor();
+    this.drawDoor(this.exit);
     this.drawGlow();
 
-    const things = [
-      { y: this.torch.y + this.torch.h, draw: () => this.drawTorch() },
+    const drawList = [
+      ...this.things
+        .filter((t) => t.kind !== "door")
+        .map((t) => ({
+          y: t.rect.y + t.rect.h,
+          draw: () => this.drawThing(t),
+        })),
       { y: this.player.y, draw: () => this.drawPlayer() },
     ].sort((a, b) => a.y - b.y);
 
-    for (const t of things) t.draw();
+    for (const d of drawList) d.draw();
 
     for (const p of this.particles) {
       this.ctx.globalAlpha = 1 - p.age / p.life;
@@ -376,9 +401,8 @@ export class Game {
     if (this.cleared) this.drawCleared();
   }
 
-  private drawTorch() {
-    const t = this.torch;
-    const { x: dx, y: dy } = this.torchSprite();
+  private drawTorch(t: Thing) {
+    const { x: dx, y: dy } = this.torchSprite(t);
 
     if (t.state === "LIT") {
       const frame = Math.floor(this.time * 8) % TORCH.frames;
@@ -397,39 +421,33 @@ export class Game {
     }
   }
 
-  private drawGlow() {
-    if (this.glow < 0.01) return;
-
-    const c = this.ctx;
-    const aim = this.torchAim();
-    const r = 300 + Math.sin(this.time * 14) * 12;
-
-    const g = c.createRadialGradient(aim.x, aim.y, 0, aim.x, aim.y, r);
-
-    g.addColorStop(0, `rgba(255,170,60,${0.28 * this.glow})`);
-    g.addColorStop(1, "rgba(255,170,60,0)");
-
-    c.fillStyle = g;
-    c.fillRect(aim.x - r, aim.y - r, r * 2, r * 2);
+  private drawThing(t: Thing) {
+    if (t.kind === "torch") this.drawTorch(t);
   }
 
-  private torchSprite(): Rect {
-    const t = this.torch;
+  private drawGlow() {
+    const c = this.ctx;
+    for (const t of this.things) {
+      if (t.kind !== "torch" || t.fade < 0.01) continue;
 
+      const aim = this.focus(t);
+      const r = 300 + Math.sin(this.time * 14) * 12;
+      const g = c.createRadialGradient(aim.x, aim.y, 0, aim.x, aim.y, r);
+
+      g.addColorStop(0, `rgb(255, 170, 60, ${t.fade * 0.28})`);
+      g.addColorStop(1, "rgba(255, 170,60,0)");
+
+      c.fillStyle = g;
+      c.fillRect(aim.x - r, aim.y - r, 2 * r, 2 * r);
+    }
+  }
+
+  private torchSprite(t: Thing): Rect {
     return {
-      x: t.x - 15,
-      y: t.y + t.h - 65,
+      x: t.rect.x - 15,
+      y: t.rect.y + t.rect.h - 65,
       w: 80,
       h: 80,
-    };
-  }
-
-  private torchAim(): Point {
-    const s = this.torchSprite();
-
-    return {
-      x: s.x + s.w / 2,
-      y: s.y + 30,
     };
   }
 
@@ -460,11 +478,12 @@ export class Game {
     c.restore();
   }
 
-  private drawDoor() {
-    if (this.unlocked) {
-      drawTiles(this.ctx, "dungeon", 80, 232, 32, 40, 560, 0);
+  private drawDoor(d: Thing) {
+    const { x, y } = d.rect;
+    if (isActive(d)) {
+      drawTiles(this.ctx, "dungeon", 80, 232, 32, 40, x, y);
     } else {
-      drawTiles(this.ctx, "dungeon", 30, 232, 36, 40, 550, 0);
+      drawTiles(this.ctx, "dungeon", 30, 232, 36, 40, x, y);
     }
   }
 
@@ -502,16 +521,6 @@ export class Game {
     c.restore();
   }
 
-  private torchHit(): Rect {
-    const s = this.torchSprite();
-    return {
-      x: s.x + 16,
-      y: s.y + 10,
-      w: 48,
-      h: 60,
-    };
-  }
-
   private shoot(name: RuneName) {
     if (name === "pyra" || name === "glacius") {
       const hb = this.hitbox();
@@ -533,7 +542,12 @@ export class Game {
   }
 
   private updateBolts(dt: number) {
-    const torchBox = this.torchHit();
+    const solids = [
+      ...this.walls,
+      ...this.things
+        .filter((t) => isSolid(t) && !KINDS[t.kind].react)
+        .map((t) => t.rect),
+    ];
 
     for (const b of this.bolts) {
       b.x += b.vx * dt;
@@ -546,15 +560,15 @@ export class Game {
         h: BOLT_R * 2,
       };
 
-      if (overlap(box, torchBox)) {
-        this.contact(b);
+      const target = this.things.find(
+        (t) => KINDS[t.kind].react && overlap(box, hitRect(t)),
+      );
+
+      if (target) {
+        this.contact(b, target);
         b.done = true;
-      } else if (
-        this.solids().some((s) => s !== this.torch && overlap(box, s))
-      ) {
+      } else if (solids.some((s) => overlap(box, s))) {
         this.burst(b.x, b.y, b.spell, 10, 90);
-        b.done = true;
-      } else if (b.x < -40 || b.x > W + 40) {
         b.done = true;
       }
     }
@@ -562,34 +576,20 @@ export class Game {
     this.bolts = this.bolts.filter((b) => !b.done);
   }
 
-  private contact(b: Bolt) {
-    const t = this.torch;
-    const aim = this.torchAim();
+  private contact(b: Bolt, t: Thing) {
+    const r = KINDS[t.kind].react!(t, b.spell);
+    const f = this.focus(t);
 
-    if (b.spell === "pyra" && t.state === "UNLIT") {
-      t.state = "LIT";
-      this.burst(aim.x, aim.y - 10, b.spell, 40, 220);
-      this.readout = {
-        text: "BOOM! The door unlocks.",
-        age: 0,
-      };
-    } else if (b.spell === "glacius" && t.state === "LIT") {
-      t.state = "UNLIT";
-      this.burst(aim.x, aim.y - 10, b.spell, 30, 160);
-      this.readout = {
-        text: "Brrrrr! The flame goes out",
-        age: 0,
-      };
+    if (r.state) {
+      t.state = r.state;
+      const [n, speed] = b.spell === "pyra" ? [40, 220] : [30, 160];
+
+      this.burst(f.x, f.y - 10, b.spell, n, speed);
     } else {
       this.burst(b.x, b.y, b.spell, 10, 90);
-      this.readout = {
-        text:
-          b.spell === "pyra"
-            ? "Pyra: Already burning"
-            : "Glacius: nothing to freeze",
-        age: 0,
-      };
     }
+
+    this.readout = { text: r.text, age: 0 };
   }
   private emit(
     x: number,
