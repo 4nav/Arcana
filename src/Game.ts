@@ -1,4 +1,3 @@
-import { loadSprites, type AnimName } from "./sprites";
 import {
   loadTiles,
   drawTiles,
@@ -110,7 +109,7 @@ export class Game {
 
   private player!: { x: number; y: number };
   private facing: 1 | -1 = 1;
-  private anim: AnimName = "idle";
+  private anim: "idle" | "run" = "idle";
   private animT = 0;
   private readonly walls: Rect[] = [
     { x: 0, y: 0, w: 560, h: 2 * TILE },
@@ -129,7 +128,7 @@ export class Game {
 
   async start() {
     try {
-      await Promise.all([loadSprites(), loadTiles()]);
+      await loadTiles();
     } catch (err) {
       this.ctx.fillStyle = "#ff6b6b";
       this.ctx.font = "24px monospace";
@@ -288,7 +287,7 @@ export class Game {
       this.cleared = true;
     }
     if (dx) this.facing = dx > 0 ? 1 : -1;
-    const want: AnimName = dx || dy ? "run" : "idle";
+    const want: "idle" | "run" = dx || dy ? "run" : "idle";
     if (want !== this.anim) {
       this.anim = want;
       this.animT = 0;
