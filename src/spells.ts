@@ -1,0 +1,29 @@
+export type BoltSpell = "pyra" | "glacius";
+
+export const BOLT_COLOR: Record<BoltSpell, string> = {
+  pyra: "#ffb347",
+  glacius: "#9ad7ff",
+};
+
+export const BOLT_RIM: Record<BoltSpell, string> = {
+  pyra: "#ff7b1c",
+  glacius: "#5aa9e6",
+};
+
+export const BOLT_BODY: [number, number][] = [
+  [-5, 0],
+  [5, 0],
+  [0, -5],
+  [0, 5],
+];
+
+export const BOLT_FRINGE: [number, number][] = [
+  [-10, 0],
+  [10, 0],
+  [0, -10],
+  [0, 10],
+  [-5, -5],
+  [5, -5],
+  [-5, 5],
+  [5, 5],
+];

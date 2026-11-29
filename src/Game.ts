@@ -6,12 +6,9 @@ import {
   TORCH,
   drawUnlitTorch,
 } from "./tiles";
-import { recognize, type Point } from "./spellrecogniser";
 import type { RuneName } from "./templates";
 import {
   KINDS,
-  LEVEL_1,
-  makeThing,
   isSolid,
   isActive,
   hitRect,
@@ -19,35 +16,26 @@ import {
   type Thing,
 } from "./Objects";
 
+import {
+  type Particle,
+  emit,
+  spark,
+  burst,
+  updateParticles,
+  drawParticles,
+} from "./Particles";
+
+import { World } from "./world";
+import { Player } from "./Player";
+import { Keyboard } from "./Keys";
+import { Sketch } from "./Sketch";
+
 export const W = 1280;
 export const H = 720;
 const TILE = 80;
-const PLAYER_SPEED = 200;
-const HIT_W = 36;
-const HIT_H = 24;
-const MIN_SCORE = 0.65;
-const FADE_TIME = 0.6;
 const BOLT_SPEED = 520;
 const BOLT_R = 10;
 const CAST_HEIGHT = 60;
-
-const WIZARD = {
-  y: 160,
-  w: 16,
-  h: 32,
-  idle: { x: 128, frames: 4 },
-  run: { x: 192, frames: 4 },
-};
-
-type Particle = {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  age: number;
-  life: number;
-  color: string;
-};
 
 type BoltSpell = "pyra" | "glacius";
 
@@ -96,33 +84,25 @@ export class Game {
   private last = 0;
   private time = 0;
   private dead = false;
-  private keys = new Set<string>();
+  private keyboard = new Keyboard(() => this.reset());
   private canvas: HTMLCanvasElement;
-  private drawing: Point[] | null = null;
-  private fades: { points: Point[]; color: string; age: number }[] = [];
-  private readout = { text: "", age: 99 };
+  private sketch: Sketch;
   private particles: Particle[] = [];
   private bolts: Bolt[] = [];
   private cleared = false;
   private clearedT = 0;
-  private things: Thing[] = [];
 
-  private player!: { x: number; y: number };
-  private facing: 1 | -1 = 1;
-  private anim: "idle" | "run" = "idle";
-  private animT = 0;
-  private readonly walls: Rect[] = [
-    { x: 0, y: 0, w: 560, h: 2 * TILE },
-    { x: 720, y: 0, w: 560, h: 2 * TILE },
-    { x: 0, y: H - TILE, w: W, h: TILE },
-    { x: 0, y: 0, w: TILE, h: H },
-    { x: W - TILE, y: 0, w: TILE, h: H },
-  ];
-
+  private player!: Player;
+  private world = new World();
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
     this.ctx.imageSmoothingEnabled = false;
+    this.sketch = new Sketch(
+      this.canvas,
+      (name) => this.shoot(name),
+      () => !this.cleared,
+    );
     this.reset();
   }
 
@@ -136,12 +116,8 @@ export class Game {
       return;
     }
     if (this.dead) return;
-    window.addEventListener("keydown", this.onKeyDown);
-    window.addEventListener("keyup", this.onKeyUp);
-    this.canvas.addEventListener("pointerdown", this.onDown);
-    this.canvas.addEventListener("pointermove", this.onMove);
-    this.canvas.addEventListener("pointerup", this.onUp);
-    this.canvas.addEventListener("pointercancel", this.onUp);
+    this.keyboard.start();
+    this.sketch.start();
     const loop = (t: number) => {
       const dt = Math.min((t - (this.last || t)) / 1000, 0.05);
       this.last = t;
@@ -156,129 +132,35 @@ export class Game {
   destroy() {
     this.dead = true;
     cancelAnimationFrame(this.raf);
-    window.removeEventListener("keydown", this.onKeyDown);
-    window.removeEventListener("keyup", this.onKeyUp);
-    this.canvas.removeEventListener("pointerdown", this.onDown);
-    this.canvas.removeEventListener("pointermove", this.onMove);
-    this.canvas.removeEventListener("pointerup", this.onUp);
-    this.canvas.removeEventListener("pointercancel", this.onUp);
+    this.keyboard.destroy();
+    this.sketch.destroy();
   }
 
   private reset() {
-    const level = LEVEL_1;
-    this.player = { ...level.start };
-    this.facing = 1;
-    this.anim = "idle";
-    this.animT = 0;
-    this.drawing = null;
-    this.fades = [];
-    this.readout.age = 99;
+    this.world.reset();
+    this.player = new Player(this.world.start.x, this.world.start.y);
+    this.sketch.reset();
     this.particles = [];
     this.bolts = [];
     this.cleared = false;
     this.clearedT = 0;
-    this.things = level.things.map(makeThing);
   }
-
-  private thing(id: string): Thing {
-    return this.things.find((t) => t.id === id)!;
-  }
-
-  private get exit(): Thing {
-    return this.things.find((t) => t.kind === "door")!;
-  }
-
-  private focus(t: Thing): Point {
-    const h = hitRect(t);
-    return {
-      x: h.x + h.w / 2,
-      y: h.y + h.h / 2,
-    };
-  }
-
-  private hitbox(): Rect {
-    return {
-      x: this.player.x - HIT_W / 2,
-      y: this.player.y - HIT_H,
-      w: HIT_W,
-      h: HIT_H,
-    };
-  }
-
-  private solids(): Rect[] {
-    return [...this.walls, ...this.things.filter(isSolid).map((t) => t.rect)];
-  }
-
-  private onKeyDown = (e: KeyboardEvent) => {
-    const k = e.key.toLowerCase();
-    if (k.startsWith("arrow")) e.preventDefault();
-    if (k === "r") this.reset();
-    this.keys.add(k);
-  };
-  private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
-
-  private toLogical(e: PointerEvent): Point {
-    const r = this.canvas.getBoundingClientRect();
-    return {
-      x: ((e.clientX - r.left) * W) / r.width,
-      y: ((e.clientY - r.top) * H) / r.height,
-    };
-  }
-
-  private onUp = () => {
-    if (!this.drawing) return;
-    const points = this.drawing;
-    this.drawing = null;
-
-    const res = recognize(points);
-    let text = "too short";
-    let color = "#7a7a99";
-    if (res) {
-      const tag = `${res.name} ${res.score.toFixed(2)}`;
-
-      if (res.score < MIN_SCORE) {
-        text = `no match (closest: ${tag})`;
-      } else {
-        const cast = this.shoot(res.name);
-        text = `${cast.text} (${res.score.toFixed(2)})`;
-        color = cast.color;
-      }
-    }
-    this.fades.push({ points, color, age: 0 });
-    this.readout = { text, age: 0 };
-  };
-
-  private onDown = (e: PointerEvent) => {
-    if (e.button !== 0 || this.cleared) return;
-    this.canvas.setPointerCapture(e.pointerId);
-    this.drawing = [this.toLogical(e)];
-  };
-
-  private onMove = (e: PointerEvent) => {
-    this.drawing?.push(this.toLogical(e));
-  };
 
   private update(dt: number) {
-    const k = this.keys;
-    let dx =
-      (k.has("d") || k.has("arrowright") ? 1 : 0) -
-      (k.has("a") || k.has("arrowleft") ? 1 : 0);
-    let dy =
-      (k.has("s") || k.has("arrowdown") ? 1 : 0) -
-      (k.has("w") || k.has("arrowup") ? 1 : 0);
-
+    let { dx, dy } = this.keyboard.movement;
     if (dx && dy) {
       dx *= Math.SQRT1_2;
       dy *= Math.SQRT1_2;
     }
     if (this.cleared) dx = dy = 0;
-    this.move(dx * PLAYER_SPEED * dt, dy * PLAYER_SPEED * dt);
 
-    const hb = this.hitbox();
-    const door = this.exit.rect;
+    this.player.updateMovement(dx, dy, dt, this.world.solids());
+
+    const hb = this.player.hitbox();
+    const door = this.world.exit.rect;
 
     if (
-      isActive(this.exit) &&
+      isActive(this.world.exit) &&
       !this.cleared &&
       hb.y < TILE &&
       hb.x >= door.x &&
@@ -286,55 +168,14 @@ export class Game {
     ) {
       this.cleared = true;
     }
-    if (dx) this.facing = dx > 0 ? 1 : -1;
-    const want: "idle" | "run" = dx || dy ? "run" : "idle";
-    if (want !== this.anim) {
-      this.anim = want;
-      this.animT = 0;
-    } else this.animT += dt;
 
-    for (const f of this.fades) f.age += dt;
-    this.fades = this.fades.filter((f) => f.age < FADE_TIME);
-    this.readout.age += dt;
-
+    this.sketch.update(dt);
     if (this.cleared) this.clearedT += dt;
 
-    this.updateThings(dt);
+    this.world.update(dt, this.particles);
 
-    for (const p of this.particles) {
-      p.age += dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy -= 120 * dt;
-    }
-
-    this.particles = this.particles.filter((p) => p.age < p.life);
+    this.particles = updateParticles(this.particles, dt);
     this.updateBolts(dt);
-  }
-
-  private move(dx: number, dy: number) {
-    const p = this.player;
-    const solids = this.solids();
-    p.x += dx;
-    if (solids.some((s) => overlap(this.hitbox(), s))) p.x -= dx;
-    p.y += dy;
-    if (solids.some((s) => overlap(this.hitbox(), s))) p.y -= dy;
-  }
-
-  private updateThings(dt: number) {
-    for (const t of this.things) {
-      if (t.needs) {
-        t.state = t.needs.every((id) => isActive(this.thing(id)))
-          ? "OPEN"
-          : "LOCKED";
-      }
-      t.fade += ((isActive(t) ? 1 : 0) - t.fade) * Math.min(1, dt * 6);
-
-      if (t.kind === "torch" && isActive(t) && Math.random() < 10 * dt) {
-        const f = this.focus(t);
-        this.spark(f.x, f.y - 10, "#ffd23f", 50);
-      }
-    }
   }
 
   private render() {
@@ -355,7 +196,7 @@ export class Game {
       }
     }
 
-    for (const w of this.walls) {
+    for (const w of this.world.walls) {
       if (w.h !== 2 * TILE) {
         c.fillStyle = "#3a3860";
         c.fillRect(w.x, w.y, w.w, w.h);
@@ -368,35 +209,24 @@ export class Game {
       }
     }
 
-    this.drawDoor(this.exit);
+    this.drawDoor(this.world.exit);
     this.drawGlow();
 
     const drawList = [
-      ...this.things
+      ...this.world.things
         .filter((t) => t.kind !== "door")
         .map((t) => ({
           y: t.rect.y + t.rect.h,
           draw: () => this.drawThing(t),
         })),
-      { y: this.player.y, draw: () => this.drawPlayer() },
+      { y: this.player.y, draw: () => this.player.draw(this.ctx) },
     ].sort((a, b) => a.y - b.y);
 
     for (const d of drawList) d.draw();
 
-    for (const p of this.particles) {
-      this.ctx.globalAlpha = 1 - p.age / p.life;
-      this.ctx.fillStyle = p.color;
-      this.ctx.fillRect(Math.round(p.x / 5) * 5, Math.round(p.y / 5) * 5, 5, 5);
-    }
+    drawParticles(this.ctx, this.particles);
 
-    this.ctx.globalAlpha = 1;
-
-    for (const f of this.fades) {
-      this.trail(f.points, f.color, 1 - f.age / FADE_TIME);
-    }
-
-    if (this.drawing) this.trail(this.drawing, "#9ad7ff", 1);
-    this.drawReadout();
+    this.sketch.draw(this.ctx);
     if (this.cleared) this.drawCleared();
   }
 
@@ -426,10 +256,10 @@ export class Game {
 
   private drawGlow() {
     const c = this.ctx;
-    for (const t of this.things) {
+    for (const t of this.world.things) {
       if (t.kind !== "torch" || t.fade < 0.01) continue;
 
-      const aim = this.focus(t);
+      const aim = this.world.focus(t);
       const r = 300 + Math.sin(this.time * 14) * 12;
       const g = c.createRadialGradient(aim.x, aim.y, 0, aim.x, aim.y, r);
 
@@ -450,33 +280,6 @@ export class Game {
     };
   }
 
-  private drawPlayer() {
-    const c = this.ctx;
-
-    const a = this.anim === "run" ? WIZARD.run : WIZARD.idle;
-    const frame = Math.floor(this.animT * 8) % a.frames;
-
-    c.save();
-
-    if (this.facing === -1) {
-      c.translate(this.player.x * 2, 0);
-      c.scale(-1, 1);
-    }
-
-    drawTiles(
-      c,
-      "dungeon",
-      a.x + frame * WIZARD.w,
-      WIZARD.y,
-      WIZARD.w,
-      WIZARD.h,
-      this.player.x - 40,
-      this.player.y - 160,
-    );
-
-    c.restore();
-  }
-
   private drawDoor(d: Thing) {
     const { x, y } = d.rect;
     if (isActive(d)) {
@@ -486,47 +289,13 @@ export class Game {
     }
   }
 
-  private trail(pts: Point[], color: string, alpha: number) {
-    if (pts.length < 2) return;
-    const c = this.ctx;
-
-    c.save();
-    c.globalAlpha = Math.max(0, alpha);
-    c.strokeStyle = color;
-    c.shadowColor = color;
-    c.shadowBlur = 12;
-    c.lineWidth = 4;
-    c.lineCap = "round";
-    c.lineJoin = "round";
-    c.beginPath();
-    c.moveTo(pts[0].x, pts[0].y);
-    for (const p of pts) {
-      c.lineTo(p.x, p.y);
-    }
-    c.stroke();
-    c.restore();
-  }
-
-  private drawReadout() {
-    if (this.readout.age > 3) return;
-    const c = this.ctx;
-
-    c.save();
-    c.globalAlpha = Math.min(1, 3 - this.readout.age);
-    c.font = "20px monospace";
-    c.textBaseline = "top";
-    c.fillStyle = "#ffe9b0";
-    c.fillText(this.readout.text, TILE + 20, H - TILE - 40);
-    c.restore();
-  }
-
   private shoot(name: RuneName) {
     if (name === "pyra" || name === "glacius") {
-      const hb = this.hitbox();
+      const hb = this.player.hitbox();
       this.bolts.push({
-        x: this.facing === 1 ? hb.x + hb.w + 6 : hb.x - 6,
+        x: this.player.facing === 1 ? hb.x + hb.w + 6 : hb.x - 6,
         y: hb.y + hb.h - CAST_HEIGHT,
-        vx: this.facing * BOLT_SPEED,
+        vx: this.player.facing * BOLT_SPEED,
         spell: name,
         done: false,
       });
@@ -542,8 +311,8 @@ export class Game {
 
   private updateBolts(dt: number) {
     const solids = [
-      ...this.walls,
-      ...this.things
+      ...this.world.walls,
+      ...this.world.things
         .filter((t) => isSolid(t) && !KINDS[t.kind].react)
         .map((t) => t.rect),
     ];
@@ -559,7 +328,7 @@ export class Game {
         h: BOLT_R * 2,
       };
 
-      const target = this.things.find(
+      const target = this.world.things.find(
         (t) => KINDS[t.kind].react && overlap(box, hitRect(t)),
       );
 
@@ -567,7 +336,17 @@ export class Game {
         this.contact(b, target);
         b.done = true;
       } else if (solids.some((s) => overlap(box, s))) {
-        this.burst(b.x, b.y, b.spell, 10, 90);
+        burst(
+          this.particles,
+          b.x,
+          b.y,
+          {
+            color: BOLT_COLOR[b.spell],
+            rim: BOLT_RIM[b.spell],
+          },
+          10,
+          90,
+        );
         b.done = true;
       }
     }
@@ -577,65 +356,38 @@ export class Game {
 
   private contact(b: Bolt, t: Thing) {
     const r = KINDS[t.kind].react!(t, b.spell);
-    const f = this.focus(t);
+    const f = this.world.focus(t);
 
     if (r.state) {
       t.state = r.state;
       const [n, speed] = b.spell === "pyra" ? [40, 220] : [30, 160];
 
-      this.burst(f.x, f.y - 10, b.spell, n, speed);
+      burst(
+        this.particles,
+        f.x,
+        f.y - 10,
+        {
+          color: BOLT_COLOR[b.spell],
+          rim: BOLT_RIM[b.spell],
+        },
+        n,
+        speed,
+      );
     } else {
-      this.burst(b.x, b.y, b.spell, 10, 90);
+      burst(
+        this.particles,
+        b.x,
+        b.y,
+        {
+          color: BOLT_COLOR[b.spell],
+          rim: BOLT_RIM[b.spell],
+        },
+        10,
+        90,
+      );
     }
 
-    this.readout = { text: r.text, age: 0 };
-  }
-  private emit(
-    x: number,
-    y: number,
-    vx: number,
-    vy: number,
-    color: string,
-    life: number,
-  ) {
-    this.particles.push({ x, y, vx, vy, age: 0, life, color });
-  }
-
-  private spark(
-    x: number,
-    y: number,
-    color: string,
-    speed: number,
-    life?: number,
-  ) {
-    const a = Math.random() * Math.PI * 2;
-    const s = Math.random() * speed;
-
-    this.emit(
-      x,
-      y,
-      Math.cos(a) * s,
-      Math.sin(a) * s - 40,
-      color,
-      life ?? 0.4 + Math.random() * 0.7,
-    );
-  }
-
-  private burst(
-    x: number,
-    y: number,
-    spell: BoltSpell,
-    n: number,
-    speed: number,
-  ) {
-    for (let i = 0; i < n; ++i) {
-      const r = Math.random();
-
-      const color =
-        r < 0.2 ? "#ffffff" : r < 0.45 ? BOLT_RIM[spell] : BOLT_COLOR[spell];
-
-      this.spark(x, y, color, speed);
-    }
+    this.sketch.showMessage(r.text);
   }
 
   private throwBolt(b: Bolt) {
@@ -644,19 +396,20 @@ export class Game {
     const tail = Math.sign(b.vx);
 
     for (const [dx, dy] of BOLT_BODY) {
-      this.emit(b.x + dx, b.y + dy, 0, 0, color, 0.06);
+      emit(this.particles, b.x + dx, b.y + dy, 0, 0, color, 0.06);
     }
 
     for (const [dx, dy] of BOLT_FRINGE) {
       if (Math.random() < 0.45) {
-        this.emit(b.x + dx, b.y + dy, 0, 0, rim, 0.08);
+        emit(this.particles, b.x + dx, b.y + dy, 0, 0, rim, 0.08);
       }
     }
 
-    this.emit(b.x, b.y, 0, 0, "#ffffff", 0.06);
+    emit(this.particles, b.x, b.y, 0, 0, "#ffffff", 0.06);
 
     if (Math.random() < 0.7) {
-      this.spark(
+      spark(
+        this.particles,
         b.x - tail * 12,
         b.y,
         Math.random() < 0.5 ? color : rim,

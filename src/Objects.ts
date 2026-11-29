@@ -65,6 +65,14 @@ export const isSolid = (t: Thing) => KINDS[t.kind].solid(t);
 export const isActive = (t: Thing) => KINDS[t.kind].active(t);
 export const hitRect = (t: Thing) => KINDS[t.kind].hit(t.rect);
 
+export const focusPoint = (t: Thing) => {
+  const h = hitRect(t);
+  return {
+    x: h.x + h.w / 2,
+    y: h.y + h.h / 2,
+  };
+};
+
 export type ThingDef = {
   id: string;
   kind: Kind;
