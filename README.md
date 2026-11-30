@@ -1,32 +1,40 @@
-# React + TypeScript + Vite
+# Arcana
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A pixel-art spellcasting game built from scratch, where you draw runes to cast magic and navigate your final examination at a school of wizardry and witchcraft.
 
-Currently, two official plugins are available:
+**[Play Arcana](https://arcana-eight-nu.vercel.app)**
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features
 
-## React Compiler
+- **Custom game engine:** Built entirely from scratch using TypeScript and HTML Canvas. No Unity, Godot, Phaser, or other pre-existing game engine.
+- **Gesture-based spellcasting:** Draw magical runes with your mouse to cast spells.
+- **Rune recognition:** Custom gesture recognition using resampling, normalization, and template matching, adapted from the $1 Unistroke Recogniser.
+- **Interactive environment:** Cast spells to manipulate objects in the dungeon, light torches, and more.
+- **Pixel-art world:** Custom rendering, tilemaps, sprites, animations, and visual effects.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Running Locally
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+git clone https://github.com/4nav/arcana
+cd Arcana
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## How It Works
+
+Arcana does not use a pre-existing game engine. Its engine was implemented from scratch using TypeScript and HTML Canvas, including:
+
+- Game loop and frame updates
+
+- Rendering and sprite animation
+
+- Entity and object management
+
+- Collision detection and player movement
+
+- Input handling and game-state management
+
+The rune recognition is based on the $1 Unistroke Recogniser.
+
+Built for Hackclub Terra W6 (WOOHOOO HALFWAY DONE!)
