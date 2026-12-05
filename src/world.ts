@@ -32,6 +32,14 @@ export class World {
     this.idx = (this.idx + 1) % LEVELS.length;
   }
 
+  get index() {
+    return this.idx;
+  }
+
+  get isFinal() {
+    return this.idx === LEVELS.length - 1;
+  }
+
   get start() {
     return this.level.start;
   }
@@ -49,9 +57,15 @@ export class World {
   }
 
   update(dt: number, particles: Particle[]) {
+    // Per-kind logic first (plates read the stones, barricades burn)...
     for (const t of this.things) {
       t.age += dt;
+      KINDS[t.kind].update?.(t, dt, particles, this.things);
+    }
 
+    // ...then anything that depends on other things (doors) and the easing,
+    // so a door never lags a frame behind the plate that opens it.
+    for (const t of this.things) {
       if (t.needs) {
         const next = t.needs.every((id) => isActive(this.thing(id)))
           ? "OPEN"
@@ -61,8 +75,6 @@ export class World {
       }
 
       t.fade += ((isActive(t) ? 1 : 0) - t.fade) * Math.min(1, dt * 6);
-
-      KINDS[t.kind].update?.(t, dt, particles);
     }
   }
 }

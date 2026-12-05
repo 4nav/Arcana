@@ -10,7 +10,15 @@ import { Keyboard } from "./Keys";
 import { Sketch } from "./Sketch";
 import { Bolts } from "./Bolts";
 import { BOLT_COLOR, BOLT_LABEL, IDLE_COLOR, isBoltSpell } from "./spells";
-import { drawRoom, drawDoor, drawGlow, drawThing, drawCleared } from "./render";
+import {
+  drawRoom,
+  drawDoor,
+  drawGlow,
+  drawThing,
+  drawCleared,
+  drawHud,
+} from "./render";
+import { Levitation } from "./Levitation";
 import { Aim } from "./Aim";
 
 export class Game {
@@ -22,13 +30,14 @@ export class Game {
   private aim = new Aim();
   private keyboard = new Keyboard({
     reset: () => this.reset(),
-    cancel: () => this.aim.cancel(),
+    cancel: () => this.cancel(),
     next: () => this.nextLevel(),
   });
   private canvas: HTMLCanvasElement;
   private sketch: Sketch;
   private particles: Particle[] = [];
   private bolts = new Bolts();
+  private lev = new Levitation();
   private cleared = false;
   private clearedT = 0;
 
@@ -42,9 +51,9 @@ export class Game {
     this.sketch = new Sketch(this.canvas, {
       shoot: (name) => this.shoot(name),
       canDraw: () => !this.cleared,
-      holding: () => this.aim.holding,
+      holding: () => this.aim.holding || this.lev.holding,
       fire: () => this.fire(),
-      cancel: () => this.aim.cancel(),
+      cancel: () => this.cancel(),
     });
     this.reset();
   }
@@ -85,6 +94,7 @@ export class Game {
     this.sketch.reset();
     this.particles = [];
     this.bolts.clear();
+    this.lev.reset();
     this.aim.cancel();
     this.cleared = false;
     this.clearedT = 0;
@@ -118,6 +128,9 @@ export class Game {
     this.sketch.update(dt);
     if (this.cleared) this.clearedT += dt;
 
+    this.lev.update(dt, this.world, this.player, this.sketch.mouse, (text) =>
+      this.sketch.showMessage(text),
+    );
     this.world.update(dt, this.particles);
     const exit = this.world.exit;
 
@@ -160,7 +173,8 @@ export class Game {
     this.aim.draw(c, this.player);
 
     this.sketch.draw(c);
-    if (this.cleared) drawCleared(c, this.clearedT);
+    drawHud(c, this.world.level, this.world.index);
+    if (this.cleared) drawCleared(c, this.clearedT, this.world.isFinal);
   }
 
   private shoot(name: RuneName) {
@@ -176,9 +190,26 @@ export class Game {
     };
   }
 
+  // A click: fire the held spell, otherwise set down a floating stone.
   private fire() {
-    const shot = this.aim.take(this.player);
-    if (shot) this.bolts.fire(shot.spell, shot.from, shot.angle);
+    if (this.aim.holding) {
+      const shot = this.aim.take(this.player);
+      if (shot) this.bolts.fire(shot.spell, shot.from, shot.angle);
+    } else {
+      this.setDown();
+    }
+  }
+
+  // Right-click / Esc: drop the held spell first, then the stone.
+  private cancel() {
+    if (this.aim.holding) this.aim.cancel();
+    else this.setDown();
+  }
+
+  private setDown() {
+    if (!this.lev.drop(this.world, this.player)) {
+      this.sketch.showMessage("No room to set the stone down there");
+    }
   }
 
   private nextLevel() {

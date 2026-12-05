@@ -4,6 +4,7 @@ import {
   KINDS,
   focusPoint,
   hitRect,
+  isFlat,
   isSolid,
   isTargetable,
   setState,
@@ -59,7 +60,7 @@ export class Bolts {
     const blockers = [
       ...world.walls,
       ...world.things
-        .filter((t) => isSolid(t) && !KINDS[t.kind].react)
+        .filter((t) => isSolid(t) && !isFlat(t) && !KINDS[t.kind].react)
         .map((t) => t.rect),
     ];
 
